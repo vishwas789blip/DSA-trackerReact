@@ -137,7 +137,7 @@ function WeekTabs({ weeks, active, onChange, solved }: WeekTabsProps) {
 
         return (
           <button
-            key={week.id ?? i}
+            key={i}
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(i)}
