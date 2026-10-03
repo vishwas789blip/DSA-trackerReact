@@ -1,58 +1,60 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { computeStats, type TrackerStats } from '@/lib/stats';
-import { updateStreak } from '@/lib/streak';
+import { updateStreak, recalculateStreak } from '@/lib/streak';
 import { syncDailyGoal } from '@/lib/dailyGoal';
-import { syncTodayCount, getTodaySolvedCount } from '@/lib/progressHistory';
+import {
+  recordProblemDate,
+  removeProblemDate,
+  syncSolvedDates,
+  getTodaySolvedCount,
+  getProgressHistory,
+} from '@/lib/progressHistory';
 import { saveSolvedProblems, getSolvedProblems } from '@/lib/localBackup';
-import { DSA_MONTHS } from '@/lib/dsa-problems';
 
 const USER_ID = 'default-user';
 
-const ALL_PROBLEM_IDS = DSA_MONTHS.flatMap((m) =>
-  m.weeks.flatMap((w) => w.probs.map((p) => p.id))
-);
+async function fetchSolvedFromSupabase(): Promise<Set<string> | null> {
+  if (!supabase || !isSupabaseConfigured) return null;
 
-async function fetchSolvedFromSupabase(): Promise<Set<string>> {
-  const { data, error } = await supabase
-    .from('user_progress')
-    .select('solved')
-    .eq('user_id', USER_ID)
-    .single();
+  try {
+    const { data, error } = await supabase
+      .from('user_progress')
+      .select('solved')
+      .eq('user_id', USER_ID)
+      .single();
 
-  if (error || !data) {
-    return new Set();
+    if (error) {
+      // PGRST116 indicates no record exists yet for this user in Supabase
+      if (error.code === 'PGRST116') {
+        return new Set();
+      }
+      console.warn('Supabase fetch returned error:', error.message);
+      return null;
+    }
+
+    return new Set<string>(data?.solved ?? []);
+  } catch (err) {
+    console.warn('Supabase connection failed (using offline mode):', err);
+    return null;
   }
-
-  return new Set<string>(data.solved ?? []);
 }
 
 async function persistProblemToggle(
-  problemId: string,
-  isAdding: boolean
-): Promise<Set<string>> {
-  const { data: existing } = await supabase
-    .from('user_progress')
-    .select('solved')
-    .eq('user_id', USER_ID)
-    .single();
+  allSolved: Set<string>
+): Promise<void> {
+  if (!supabase || !isSupabaseConfigured) return;
 
-  const currentSolved: string[] = existing?.solved ?? [];
-
-  const updatedSolved = isAdding
-    ? [...new Set([...currentSolved, problemId])]
-    : currentSolved.filter((id) => id !== problemId);
+  const solvedArray = Array.from(allSolved);
 
   const { error } = await supabase
     .from('user_progress')
-    .upsert({ user_id: USER_ID, solved: updatedSolved }, { onConflict: 'user_id' });
+    .upsert({ user_id: USER_ID, solved: solvedArray }, { onConflict: 'user_id' });
 
   if (error) {
     throw new Error(error.message);
   }
-
-  return new Set<string>(updatedSolved);
 }
 
 export function useTrackerData() {
@@ -66,29 +68,56 @@ export function useTrackerData() {
     setStats(computeStats(solvedSet));
   }, []);
 
+  const syncMetrics = useCallback((solvedSet: Set<string>) => {
+    syncSolvedDates(solvedSet);
+    const todayCount = getTodaySolvedCount();
+    syncDailyGoal(todayCount);
+  }, []);
+
   useEffect(() => {
     const loadData = async () => {
       try {
         setLoading(true);
 
+        // 1. Immediately hydrate from localStorage for zero-latency load
         const localSolved = getSolvedProblems();
-        if (localSolved.size > 0) {
-          setSolved(localSolved);
-          solvedRef.current = localSolved;
-          refreshStats(localSolved);
-        }
+        solvedRef.current = localSolved;
+        setSolved(localSolved);
+        syncMetrics(localSolved);
+        refreshStats(localSolved);
 
+        // 2. Fetch from Supabase in the background if configured
         const serverSolved = await fetchSolvedFromSupabase();
 
-        setSolved(serverSolved);
-        solvedRef.current = serverSolved;
-        saveSolvedProblems(serverSolved);
-        refreshStats(serverSolved);
+        if (serverSolved !== null) {
+          // If remote is empty but local has items, seed remote with local data
+          if (serverSolved.size === 0 && localSolved.size > 0) {
+            persistProblemToggle(localSolved).catch((err) => {
+              console.warn('Failed to seed remote Supabase with local data:', err);
+            });
+          } else if (serverSolved.size > 0) {
+            // Merge local and remote data so no solved problems are lost
+            const merged = new Set([...localSolved, ...serverSolved]);
+            solvedRef.current = merged;
+            setSolved(merged);
+            saveSolvedProblems(merged);
+            syncMetrics(merged);
+            refreshStats(merged);
+
+            // If local had extra items, sync the merged set back to remote
+            if (merged.size > serverSolved.size) {
+              persistProblemToggle(merged).catch((err) => {
+                console.warn('Failed to sync merged progress to Supabase:', err);
+              });
+            }
+          }
+        }
       } catch (err) {
-        console.error('Offline mode active:', err);
+        console.error('Data initialization error, using local backup:', err);
         const backup = getSolvedProblems();
-        setSolved(backup);
         solvedRef.current = backup;
+        setSolved(backup);
+        syncMetrics(backup);
         refreshStats(backup);
       } finally {
         setLoading(false);
@@ -96,12 +125,7 @@ export function useTrackerData() {
     };
 
     loadData();
-  }, [refreshStats]);
-
-  const syncMetrics = useCallback((solvedSet: Set<string>) => {
-    syncTodayCount(solvedSet, ALL_PROBLEM_IDS);
-    syncDailyGoal(getTodaySolvedCount());
-  }, []);
+  }, [refreshStats, syncMetrics]);
 
   const toggleProblem = useCallback(
     async (problemId: string) => {
@@ -111,37 +135,33 @@ export function useTrackerData() {
       if (adding) updated.add(problemId);
       else updated.delete(problemId);
 
+      // Update in-memory state and local storage immediately
       solvedRef.current = updated;
       setSolved(updated);
       saveSolvedProblems(updated);
-      syncMetrics(updated);
+
+      // Update date history and streak
+      if (adding) {
+        recordProblemDate(problemId);
+        updateStreak();
+      } else {
+        removeProblemDate(problemId);
+        recalculateStreak(getProgressHistory());
+      }
+
+      // Sync daily goal with today's count
+      const todayCount = getTodaySolvedCount();
+      syncDailyGoal(todayCount);
       refreshStats(updated);
 
-      if (adding) updateStreak();
-
+      // Attempt remote sync without blocking UI or rolling back on network failure
       try {
-        const latest = await persistProblemToggle(problemId, adding);
-
-        solvedRef.current = latest;
-        setSolved(latest);
-        saveSolvedProblems(latest);
-        syncMetrics(latest);
-        refreshStats(latest);
+        await persistProblemToggle(updated);
       } catch (err) {
-        console.error('Sync failed, rolling back:', err);
-
-        const rolledBack = new Set(solvedRef.current);
-        if (adding) rolledBack.delete(problemId);
-        else rolledBack.add(problemId);
-
-        solvedRef.current = rolledBack;
-        setSolved(rolledBack);
-        saveSolvedProblems(rolledBack);
-        syncMetrics(rolledBack);
-        refreshStats(rolledBack);
+        console.warn('Supabase remote sync failed (saved locally):', err);
       }
     },
-    [refreshStats, syncMetrics]
+    [refreshStats]
   );
 
   return { solved, stats, loading, toggleProblem };

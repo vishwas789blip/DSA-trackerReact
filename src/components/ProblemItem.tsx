@@ -5,7 +5,7 @@ import { Check, ExternalLink } from 'lucide-react';
 import { Problem } from '@/lib/dsa-problems';
 
 type Difficulty = 'easy' | 'med' | 'hard';
-type Platform   = 'LC' | 'GFG' | 'CN' | 'IB' | 'HR' | 'CF' | 'EXT' | 'SEARCH';
+type Platform = 'LC' | 'GFG' | 'CN' | 'IB' | 'HR' | 'CF' | 'PATTERN' | 'BASIC' | 'PRACTICE';
 
 interface ProblemItemProps {
   problem: Problem;
@@ -13,121 +13,158 @@ interface ProblemItemProps {
   onToggle: () => void;
 }
 
-const DIFFICULTY_STYLES: Record<Difficulty, string> = {
-  easy: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
-  med:  'text-amber-400  border-amber-500/30  bg-amber-500/10',
-  hard: 'text-rose-400   border-rose-500/30   bg-rose-500/10',
+const DIFFICULTY_STYLES: Record<Difficulty, { label: string; style: string }> = {
+  easy: {
+    label: 'Easy',
+    style: 'text-emerald-400 border-emerald-500/25 bg-emerald-500/10',
+  },
+  med: {
+    label: 'Med',
+    style: 'text-amber-400 border-amber-500/25 bg-amber-500/10',
+  },
+  hard: {
+    label: 'Hard',
+    style: 'text-rose-400 border-rose-500/25 bg-rose-500/10',
+  },
 };
 
-const PLATFORM_STYLES: Record<Platform, string> = {
-  LC:     'bg-yellow-500/10  text-yellow-300  border-yellow-500/20',
-  GFG:    'bg-green-500/10   text-green-300   border-green-500/20',
-  CN:     'bg-orange-500/10  text-orange-300  border-orange-500/20',
-  IB:     'bg-blue-500/10    text-blue-300    border-blue-500/20',
-  HR:     'bg-emerald-500/10 text-emerald-300 border-emerald-500/20',
-  CF:     'bg-purple-500/10  text-purple-300  border-purple-500/20',
-  EXT:    'bg-cyan-500/10    text-cyan-300    border-cyan-500/20',
-  SEARCH: 'bg-slate-500/10   text-slate-300   border-slate-500/20',
+const PLATFORM_STYLES: Record<Platform, { name: string; style: string }> = {
+  LC: { name: 'LeetCode', style: 'text-amber-300 border-amber-500/20 bg-amber-500/10' },
+  GFG: { name: 'GFG', style: 'text-emerald-300 border-emerald-500/20 bg-emerald-500/10' },
+  CN: { name: 'CodingNinjas', style: 'text-orange-300 border-orange-500/20 bg-orange-500/10' },
+  IB: { name: 'InterviewBit', style: 'text-blue-300 border-blue-500/20 bg-blue-500/10' },
+  HR: { name: 'HackerRank', style: 'text-teal-300 border-teal-500/20 bg-teal-500/10' },
+  CF: { name: 'Codeforces', style: 'text-purple-300 border-purple-500/20 bg-purple-500/10' },
+  PATTERN: { name: 'Pattern', style: 'text-fuchsia-300 border-fuchsia-500/20 bg-fuchsia-500/10' },
+  BASIC: { name: 'Basic', style: 'text-indigo-300 border-indigo-500/20 bg-indigo-500/10' },
+  PRACTICE: { name: 'Practice', style: 'text-cyan-300 border-cyan-500/20 bg-cyan-500/10' },
 };
 
 const PLATFORM_URL_MATCHERS: Array<[string, Platform]> = [
   ['geeksforgeeks', 'GFG'],
-  ['codingninjas',  'CN'],
-  ['interviewbit',  'IB'],
-  ['hackerrank',    'HR'],
-  ['codeforces',    'CF'],
+  ['codingninjas', 'CN'],
+  ['interviewbit', 'IB'],
+  ['hackerrank', 'HR'],
+  ['codeforces', 'CF'],
 ];
 
 function resolveProblemUrl(problem: Problem): string {
-  if (!problem.lc) return `https://www.google.com/search?q=${encodeURIComponent(problem.n)}`;
+  if (!problem.lc) return `https://www.google.com/search?q=${encodeURIComponent(problem.n + ' dsa problem')}`;
   if (problem.lc.startsWith('EXT:')) return problem.lc.slice(4);
   return `https://leetcode.com/problems/${problem.lc}/`;
 }
 
-function getPlatform(lc: string | undefined): Platform {
-  if (!lc) return 'SEARCH';
-  if (!lc.startsWith('EXT:')) return 'LC';
-  const lower = lc.toLowerCase();
-  const match = PLATFORM_URL_MATCHERS.find(([kw]) => lower.includes(kw));
-  return match ? match[1] : 'EXT';
+function getPlatform(problem: Problem): Platform {
+  if (problem.lc) {
+    if (!problem.lc.startsWith('EXT:')) return 'LC';
+    const lower = problem.lc.toLowerCase();
+    const match = PLATFORM_URL_MATCHERS.find(([kw]) => lower.includes(kw));
+    if (match) return match[1];
+  }
+
+  if (problem.s === 'Patterns') return 'PATTERN';
+  if (problem.s === 'Basic') return 'BASIC';
+  return 'PRACTICE';
 }
 
 export function ProblemItem({ problem, isSolved, onToggle }: ProblemItemProps) {
-  const platform   = getPlatform(problem.lc);
+  const platformKey = getPlatform(problem);
+  const platform = PLATFORM_STYLES[platformKey];
   const difficulty = problem.d as Difficulty | undefined;
+  const diffInfo = difficulty ? DIFFICULTY_STYLES[difficulty] : null;
 
-  const handleOpenLink = (e: React.MouseEvent<HTMLButtonElement>) => {
+  const handleOpenLink = (e: React.MouseEvent) => {
     e.stopPropagation();
     window.open(resolveProblemUrl(problem), '_blank', 'noopener,noreferrer');
   };
 
   return (
-    <div className="flex items-center justify-between px-3 py-2.5 sm:px-5 sm:py-3 border-b border-white/5 hover:bg-white/[0.03] transition-colors duration-150">
-
-      {/* ── Left ── */}
-      <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
-
-        {/* Serial — hidden on very small screens */}
-        <span className="hidden sm:block w-8 shrink-0 text-right text-xs tabular-nums text-slate-600">
-          {String(problem.id).padStart(2, '0')}
+    <div
+      onClick={onToggle}
+      className={`group flex items-center justify-between px-3.5 py-3 sm:px-5 sm:py-3.5 border-b border-white/[0.04] transition-all duration-150 cursor-pointer ${
+        isSolved
+          ? 'bg-emerald-500/[0.02] hover:bg-emerald-500/[0.05]'
+          : 'hover:bg-white/[0.03]'
+      }`}
+    >
+      {/* ── Left Content ── */}
+      <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+        {/* Serial Number */}
+        <span className="hidden sm:inline-block w-8 shrink-0 text-right font-mono text-xs tabular-nums text-slate-500">
+          #{String(problem.id).padStart(3, '0')}
         </span>
 
-        {/* Checkbox */}
+        {/* Custom Checkbox */}
         <button
-          onClick={onToggle}
-          aria-label={isSolved ? 'Mark as unsolved' : 'Mark as solved'}
-          aria-pressed={isSolved}
-          className={`
-            h-5 w-5 shrink-0 rounded border flex items-center justify-center
-            transition-all duration-200
-            ${isSolved
-              ? 'bg-emerald-500 border-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]'
-              : 'border-slate-600 hover:border-slate-400 hover:bg-white/5'
-            }
-          `}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggle();
+          }}
+          aria-label={isSolved ? 'Mark problem as unsolved' : 'Mark problem as solved'}
+          className={`h-5 w-5 shrink-0 rounded-md border flex items-center justify-center transition-all duration-200 ${
+            isSolved
+              ? 'bg-emerald-500 border-emerald-400 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)]'
+              : 'border-slate-600 bg-white/[0.02] group-hover:border-cyan-400/60'
+          }`}
         >
-          {isSolved && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
+          {isSolved && <Check className="h-3.5 w-3.5 stroke-[3]" />}
         </button>
 
-        {/* Problem name */}
-        <span className={`
-          truncate text-xs sm:text-sm font-medium transition-all duration-200
-          ${isSolved ? 'text-slate-600 line-through' : 'text-slate-200'}
-        `}>
-          {problem.n}
-        </span>
+        {/* Problem Title & Subtopic */}
+        <div className="min-w-0 flex-1 pr-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`truncate text-sm font-medium transition-all ${
+                isSolved
+                  ? 'text-slate-500 line-through'
+                  : 'text-slate-100 group-hover:text-cyan-300'
+              }`}
+            >
+              {problem.n}
+            </span>
+          </div>
+          {problem.s && (
+            <span className="text-[11px] text-slate-500 truncate block sm:hidden">
+              {problem.s}
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* ── Right ── */}
-      <div className="flex items-center gap-1.5 pl-2 sm:gap-2 sm:pl-4 shrink-0">
-
-        {/* Topic — desktop only */}
+      {/* ── Right Meta & Action ── */}
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        {/* Topic Tag (Desktop) */}
         {problem.s && (
-          <span className="hidden xl:block rounded px-2.5 py-0.5 bg-white/[0.04] text-xs text-slate-500">
+          <span className="hidden lg:inline-block rounded-md border border-white/5 bg-white/[0.03] px-2 py-0.5 text-xs text-slate-400 font-medium">
             {problem.s}
           </span>
         )}
 
-        {/* Difficulty — hidden on mobile */}
-        {difficulty && difficulty in DIFFICULTY_STYLES && (
-          <span className={`hidden sm:inline-flex rounded border px-2 py-0.5 text-[10px] sm:text-xs font-semibold uppercase tracking-wide ${DIFFICULTY_STYLES[difficulty]}`}>
-            {difficulty}
+        {/* Difficulty Badge */}
+        {diffInfo && (
+          <span
+            className={`rounded-md border px-2 py-0.5 text-[10px] sm:text-xs font-semibold ${diffInfo.style}`}
+          >
+            {diffInfo.label}
           </span>
         )}
 
-        {/* Platform badge */}
-        <span className={`rounded border px-2 py-0.5 text-[10px] sm:text-xs font-semibold ${PLATFORM_STYLES[platform]}`}>
-          {platform}
+        {/* Platform Badge */}
+        <span
+          className={`rounded-md border px-2 py-0.5 text-[10px] sm:text-xs font-medium ${platform.style}`}
+        >
+          {platform.name}
         </span>
 
-        {/* Open button */}
+        {/* Solve Link Button */}
         <button
           onClick={handleOpenLink}
-          aria-label={`Open ${problem.n}`}
-          className="flex items-center gap-1 rounded border border-white/10 bg-white/5 px-2 py-1 text-[10px] sm:text-xs text-slate-400 hover:bg-cyan-500/15 hover:text-cyan-300 hover:border-cyan-500/25 transition-all duration-150"
+          title={`Solve ${problem.n} on ${platform.name}`}
+          className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-slate-400 hover:border-cyan-500/30 hover:bg-cyan-500/10 hover:text-cyan-300 transition-colors"
         >
           <ExternalLink className="h-3 w-3" />
-          <span className="hidden sm:inline">Open</span>
+          <span className="hidden md:inline font-medium">Solve</span>
         </button>
       </div>
     </div>

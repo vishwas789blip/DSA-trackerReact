@@ -1,174 +1,168 @@
-"use client";
+'use client';
 
-import { useEffect, useRef, useState } from "react";
-import { Pencil, Check, X } from "lucide-react";
-import { setDailyGoal } from "@/lib/dailyGoal";
+import { useState, useEffect } from 'react';
+import { Target, Check, Pencil, Plus, Minus, Sparkles } from 'lucide-react';
+import { setDailyGoal } from '@/lib/dailyGoal';
+import { toast } from 'sonner';
 
-interface Props {
+interface DailyGoalCardProps {
   goal: number;
   solvedToday: number;
   onGoalChange?: (newGoal: number) => void;
 }
 
-export function DailyGoalCard({ goal, solvedToday, onGoalChange }: Props) {
-  const pct        = Math.min((solvedToday / goal) * 100, 100);
-  const isComplete = solvedToday >= goal;
-  const barRef     = useRef<HTMLDivElement>(null);
+export function DailyGoalCard({ goal, solvedToday, onGoalChange }: DailyGoalCardProps) {
+  const [editing, setEditing] = useState(false);
+  const [inputVal, setInputVal] = useState(String(goal));
 
-  const [editing, setEditing]   = useState(false);
-  const [input, setInput]       = useState(String(goal));
-  const [error, setError]       = useState('');
-  const inputRef                = useRef<HTMLInputElement>(null);
-
-  // Animate bar width on mount / value change
   useEffect(() => {
-    const bar = barRef.current;
-    if (!bar) return;
-    bar.style.width = "0%";
-    const raf = requestAnimationFrame(() => { bar.style.width = `${pct}%`; });
-    return () => cancelAnimationFrame(raf);
-  }, [pct]);
+    setInputVal(String(goal));
+  }, [goal]);
 
-  // Focus input when editing starts
-  useEffect(() => {
-    if (editing) inputRef.current?.focus();
-  }, [editing]);
+  const percentage = Math.min(Math.round((solvedToday / goal) * 100), 100);
+  const isComplete = solvedToday >= goal && goal > 0;
+  const remaining = Math.max(0, goal - solvedToday);
 
-  const handleEdit = () => {
-    setInput(String(goal));
-    setError('');
-    setEditing(true);
+  const handleUpdateGoal = (newVal: number) => {
+    if (newVal < 1 || newVal > 50) return;
+    try {
+      setDailyGoal(newVal);
+      onGoalChange?.(newVal);
+      setEditing(false);
+      toast.success(`Daily goal set to ${newVal} problems!`);
+    } catch {
+      toast.error('Failed to update daily goal');
+    }
   };
 
   const handleSave = () => {
-    const parsed = parseInt(input, 10);
-    if (isNaN(parsed) || parsed <= 0 || parsed > 50) {
-      setError('Enter a number between 1 and 50');
+    const parsed = parseInt(inputVal, 10);
+    if (isNaN(parsed) || parsed < 1 || parsed > 50) {
+      toast.error('Enter a goal between 1 and 50');
       return;
     }
-    try {
-      setDailyGoal(parsed);
-      onGoalChange?.(parsed);
-      setEditing(false);
-      setError('');
-    } catch {
-      setError('Failed to save');
-    }
-  };
-
-  const handleCancel = () => {
-    setEditing(false);
-    setError('');
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') handleSave();
-    if (e.key === 'Escape') handleCancel();
+    handleUpdateGoal(parsed);
   };
 
   return (
-    <div className={`
-      relative overflow-hidden rounded-2xl border p-5
-      backdrop-blur-sm transition-all duration-300
-      ${isComplete
-        ? "border-cyan-400/40 bg-cyan-500/10 shadow-[0_0_30px_rgba(34,211,238,0.15)]"
-        : "border-white/10 bg-white/5"
-      }
-    `}>
+    <div
+      className={`relative overflow-hidden rounded-2xl border p-5 backdrop-blur-xl transition-all duration-300 ${
+        isComplete
+          ? 'border-cyan-500/40 bg-gradient-to-br from-cyan-950/30 via-[#0e1526]/80 to-[#0e1526]/90 shadow-[0_8px_30px_rgba(6,182,212,0.15)]'
+          : 'border-cyan-500/20 bg-gradient-to-br from-cyan-950/20 via-[#0e1526]/80 to-[#0e1526]/90 hover:border-cyan-500/35 hover:shadow-[0_8px_30px_rgba(6,182,212,0.08)]'
+      }`}
+    >
+      {/* Glow pulse when complete */}
       {isComplete && (
-        <div className="pointer-events-none absolute inset-0 rounded-2xl animate-pulse bg-cyan-400/5" />
+        <div className="pointer-events-none absolute inset-0 bg-cyan-400/[0.03] animate-pulse" />
       )}
 
-      {/* Top row */}
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
-              Daily Goal
-            </p>
-
-            {/* Edit button */}
-            {!editing && (
-              <button
-                onClick={handleEdit}
-                aria-label="Edit daily goal"
-                className="rounded p-0.5 text-slate-600 transition-colors hover:text-slate-300"
-              >
-                <Pencil className="h-3 w-3" />
-              </button>
-            )}
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div
+            className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+              isComplete ? 'bg-cyan-500/25 text-cyan-300' : 'bg-cyan-500/15 text-cyan-400'
+            }`}
+          >
+            <Target className="h-4 w-4" />
           </div>
-
-          {/* Count display or edit input */}
-          <div className="mt-1 flex items-end gap-1">
-            <span className="text-4xl font-black text-white leading-none">
-              {solvedToday}
-            </span>
-            <span className="mb-1 text-lg text-slate-500 font-medium">/</span>
-
-            {editing ? (
-              <div className="mb-1 flex items-center gap-1.5">
-                <input
-                  ref={inputRef}
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={input}
-                  onChange={(e) => { setInput(e.target.value); setError(''); }}
-                  onKeyDown={handleKeyDown}
-                  className="w-14 rounded-md border border-cyan-500/40 bg-white/10 px-2 py-0.5 text-lg font-bold text-white outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30"
-                />
-                <button onClick={handleSave} aria-label="Save" className="rounded-md bg-cyan-500/20 p-1 text-cyan-400 hover:bg-cyan-500/30 transition-colors">
-                  <Check className="h-3.5 w-3.5" />
-                </button>
-                <button onClick={handleCancel} aria-label="Cancel" className="rounded-md bg-white/5 p-1 text-slate-400 hover:bg-white/10 transition-colors">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ) : (
-              <span className="mb-1 text-lg text-slate-500 font-medium">{goal}</span>
-            )}
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-400">Daily Target</h3>
+            <p className="text-[10px] text-slate-400">Today's Focus</p>
           </div>
-
-          {error && <p className="mt-1 text-[11px] text-rose-400">{error}</p>}
         </div>
 
-        {/* Circular badge */}
-        <div className={`
-          flex h-12 w-12 flex-col items-center justify-center rounded-full
-          border text-xs font-bold transition-all duration-500
-          ${isComplete
-            ? "border-cyan-400/60 bg-cyan-500/20 text-cyan-300"
-            : "border-white/10 bg-white/5 text-slate-400"
-          }
-        `}>
-          <span className="text-base leading-none">{isComplete ? "✓" : "🎯"}</span>
-          <span className="mt-0.5">{Math.round(pct)}%</span>
+        {/* Quick Stepper or Edit Button */}
+        {!editing ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => handleUpdateGoal(goal - 1)}
+              disabled={goal <= 1}
+              aria-label="Decrease daily goal"
+              className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <button
+              onClick={() => setEditing(true)}
+              className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+            >
+              <span className="font-mono">{goal}</span>
+              <Pencil className="h-2.5 w-2.5 text-slate-500" />
+            </button>
+            <button
+              onClick={() => handleUpdateGoal(goal + 1)}
+              disabled={goal >= 50}
+              aria-label="Increase daily goal"
+              className="flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={inputVal}
+              onChange={(e) => setInputVal(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSave()}
+              autoFocus
+              className="w-12 rounded border border-cyan-500/50 bg-[#080c16] px-1.5 py-0.5 text-center text-xs font-bold text-white focus:outline-none"
+            />
+            <button
+              onClick={handleSave}
+              className="flex h-6 w-6 items-center justify-center rounded bg-cyan-500/20 text-cyan-400 hover:bg-cyan-500/30"
+            >
+              <Check className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Main Metric */}
+      <div className="mt-4 flex items-baseline gap-2">
+        <span className="text-4xl font-extrabold tracking-tight text-white font-mono">
+          {solvedToday}
+        </span>
+        <span className="text-sm font-medium text-slate-400">
+          of <strong className="text-slate-200 font-mono">{goal}</strong> problems solved
+        </span>
+      </div>
+
+      {/* Progress Bar */}
+      <div className="mt-4 space-y-1.5">
+        <div className="flex items-center justify-between text-[11px]">
+          <span className={isComplete ? 'font-semibold text-cyan-300' : 'text-slate-400'}>
+            {isComplete ? 'Goal achieved for today!' : `${remaining} more needed today`}
+          </span>
+          <span className="font-mono font-semibold text-cyan-400">{percentage}%</span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/80">
+          <div
+            className={`h-full rounded-full transition-all duration-700 ease-out ${
+              isComplete
+                ? 'bg-gradient-to-r from-cyan-400 to-teal-300'
+                : 'bg-gradient-to-r from-cyan-600 to-cyan-400'
+            }`}
+            style={{ width: `${percentage}%` }}
+          />
         </div>
       </div>
 
-      {/* Progress track */}
-      <div className="mt-4 h-1.5 rounded-full bg-white/10 overflow-hidden">
-        <div
-          ref={barRef}
-          className={`
-            h-full rounded-full transition-[width] duration-700 ease-out
-            ${isComplete
-              ? "bg-gradient-to-r from-cyan-400 to-teal-300"
-              : "bg-gradient-to-r from-cyan-600 to-cyan-400"
-            }
-          `}
-          style={{ width: "0%" }}
-        />
+      {/* Footer status */}
+      <div className="mt-3.5 flex items-center gap-1.5 text-xs text-slate-400 border-t border-white/5 pt-3">
+        {isComplete ? (
+          <>
+            <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
+            <span className="text-cyan-300 font-medium">Daily target complete — stellar performance!</span>
+          </>
+        ) : (
+          <span>Target resets at midnight automatically.</span>
+        )}
       </div>
-
-      {/* Bottom label */}
-      <p className="mt-2 text-xs text-slate-500">
-        {isComplete
-          ? "Goal complete — great work today 🔥"
-          : `${goal - solvedToday} problem${goal - solvedToday === 1 ? "" : "s"} left today`
-        }
-      </p>
     </div>
   );
 }
